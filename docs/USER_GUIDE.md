@@ -1,6 +1,6 @@
 # StopMove user guide
 
-_Version 3.2.2  |  Ashita v4 addon  |  user guide_
+_Version 3.2.4  |  Ashita v4 addon  |  user guide_
 
 > **Download:** https://github.com/Benthere407/StopMove/releases/latest  
 > **Project page:** https://github.com/Benthere407/StopMove  
@@ -17,6 +17,12 @@ StopMove blocks your numpad movement keys (and, if you want, W/A/S/D) while you 
 <p align="center"><img src="images/3.0/hex-view-a.png" width="342" alt="The Hex link theme (view A), next to the YunaUI Hex party list it is modelled on."><br><em>The Hex link theme (view A), next to the YunaUI Hex party list it is modelled on.</em></p>
 
 <p align="center"><img src="images/3.0/classic-ffxi-menu.png" width="191" alt="The Classic theme, as in 2.0."><br><em>The Classic theme, as in 2.0.</em></p>
+
+### What's new in 3.2.4
+
+- **Hidden when logged out:** the widget and the settings window no longer show on the title screen or at character select. They come back once a character is logged in.
+- **Purple colours for Vex** (Widget > Vex options > Colours): the YunaUI colours with a solid purple edge on every plate and card, to sit beside purple-framed windows.
+- **Less work while playing:** the widget remembers its text measurements between frames, checks for the other client's requests less often, and saves a setting once you release the mouse instead of all through a slider drag.
 
 ### What's new in 3.2.2
 
@@ -120,7 +126,7 @@ Pick a theme on the **Widget > Appearance** page. Everything below the Theme row
 - **Row style: Menu.** Rounded cards. Each card's edge fades from pink-red on the left to violet on the right, a violet divider separates the name from a rounded ON / OFF tag, and the edge turns white while locked.
 - **Name style**: the full name (shortened to fit its box) or one letter, in style A, B or C. View A or B decides which side the ON / OFF part sits on.
 - **Gold name and edge on LOCK**: the name and plate edge turn gold during a cast (white in Blue & white).
-- **Colours**: **YunaUI** (green ON, red OFF, gold LOCK) or **Blue & white** (near-black plates with an upright left side and a black edge, a blue ON tag with white text, a dim OFF tag and a white LOCK). Picking one sets the colour pickers; you can still change them.
+- **Colours**: **YunaUI** (green ON, red OFF, gold LOCK) or **Blue & white** (near-black plates with an upright left side and a black edge, a blue ON tag with white text, a dim OFF tag and a white LOCK) or **Purple** (the YunaUI colours with a solid purple edge). Picking one sets the colour pickers; you can still change them.
 
 <p align="center"><img src="images/3.0/vex-party-view-a.png" width="239" alt="Vex, Party, view A."><br><em>Vex, Party, view A.</em></p>
 
@@ -291,7 +297,7 @@ To start fresh, use Reset all, or unload the addon and delete the settings folde
 ### Safety
 
 - One plain-text Lua file. No .exe or .dll. The zip is a normal zip, not self-extracting.
-- SHA-256 of stopmove.zip: 4d8b3dbd08c787e9b1cc04ba89f26a8cab66f021856f9b4aa616257fed61710a
+- SHA-256 of stopmove.zip: eaab3dcc610ca9977f8ed562a638ae40d9eece06266647e13a56748011c61605
 - No account details, tokens or logins are in the file. It does not use the network.
 - It does not cast, target, heal or fight for you. Mouse movement is not blocked; a controller is blocked only when Casting > Controller is set.
 - For transparency: with Wait until stopped on, it briefly holds your own cast request and re-sends it unchanged. It can send simulated key-release events at cast start, and a key-press after Allow Move, for movement keys you are physically holding. With In-game auto-follow on, it stops and restarts the game's auto-follow, or sends `/follow <name>`. It reads the spell's cast time from the game's own spell data. It does not change position packets. Each of these can be switched off in the settings window.
@@ -304,9 +310,10 @@ Report bugs or ask questions on the GitHub Issues page: https://github.com/Benth
 
 | Item | Details |
 |---|---|
-| File in the zip | stopmove/stopmove.lua (about 177 KB, 3,616 lines, plain text) |
-| SHA-256 stopmove.zip | 4d8b3dbd08c787e9b1cc04ba89f26a8cab66f021856f9b4aa616257fed61710a |
-| SHA-256 stopmove.lua | 3099efbb880d8d99906c2ba0c97819a552cf0fbf930c41e2619b827474dbc1ad |
+| File in the zip | stopmove/stopmove.lua (about 181 KB, 3,667 lines, plain text) |
+| SHA-256 stopmove.zip | eaab3dcc610ca9977f8ed562a638ae40d9eece06266647e13a56748011c61605 |
+| SHA-256 stopmove.lua | 3de16f4191353e1e10e346db227f1abbcc7ccdcbd363edab936b2c72523b6f19 |
+| Changes in v3.2.4 | Hidden on the title screen and at character select; Purple colours for Vex; less work per frame, and settings are saved once the mouse is released. Includes the unreleased 3.2.3. |
 | Changes in v3.2.2 | Full release of 3.2. Fixed: on a controller, the stick or auto-run kept you moving while Wait until stopped held a spell, so it went out at Max hold while you were still moving. The controller block and auto-run stop now start as soon as a spell is held. |
 | Changes in v3.2.1 | Pre-release. Fixed: controller auto-run now stops during a cast when Casting > Controller is set. |
 | Changes in v3.2 | Pre-release. Controller option (left stick or whole controller while casting, and auto-run stopped); single-client mode (one row with one client, Show only this character, Show an empty row with no second client); Blue & white colours for Vex. Controller support and single-client mode thanks to Stieg. |

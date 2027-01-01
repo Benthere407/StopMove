@@ -1,5 +1,18 @@
 # StopMove changelog
 
+## 3.2.4
+
+3.2.3 was not released on its own; its changes are included here.
+
+### Fixed
+- **Hidden when logged out:** the widget and the settings window no longer show on the title screen or at character select. They come back once a character is logged in.
+
+### Added
+- **Purple colours for Vex** (Widget > Vex options > Colours): the YunaUI colours with a solid purple edge on every plate and card, to sit beside purple-framed windows.
+
+### Changed
+- **Less work while playing:** the widget remembers its text measurements between frames, checks for the other client's requests less often, and saves a setting once you release the mouse instead of all through a slider drag.
+
 ## 3.2.2
 
 3.2.2 is the first full release of 3.2. 3.2 and 3.2.1 were pre-releases; everything below up to 3.1 is part of it.

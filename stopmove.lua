@@ -20,7 +20,7 @@
 
 addon.name    = 'stopmove'
 addon.author  = 'Claude'
-addon.version = '3.2.2'
+addon.version = '3.2.4'
 addon.desc    = 'Blocks numpad movement while casting (toggleable, multi-client aware).'
 addon.link    = ''
 
@@ -62,7 +62,6 @@ local MAX_LOCK = 9      -- hard cap: movement lock / follow-off never lasts long
 
 local HEARTBEAT_EVERY = 1    -- seconds between "I'm alive" writes
 local CLIENT_TIMEOUT  = 6    -- another client is considered gone after this many seconds
-local POLL_EVERY      = 0.3  -- seconds between checks of the shared toggle file
 
 -- DirectInput scan codes (used by the 'key_data' event)
 local dik_keys = {
@@ -168,7 +167,6 @@ local other_names    = {}      -- sorted list of the names above (stable UI orde
 local other_count    = 0
 local last_heartbeat = 0
 local pub_locked = 0      -- lock state last published to the other client
-local last_poll      = 0
 local last_scan      = 0
 local hb_file        = nil
 local cmd_primed     = false   -- have we read (and ignored) any stale command file yet?
@@ -373,12 +371,17 @@ end
 ----------------------------------------------------------------------
 local SCAN_EVERY      = 0.5
 
+local name_cache = { at = -10, v = nil }   -- my_name() is asked several times a frame
+local function name_lookup()
+    return AshitaCore:GetMemoryManager():GetParty():GetMemberName(0)
+end
 local function my_name()
-    local ok, name = pcall(function()
-        return AshitaCore:GetMemoryManager():GetParty():GetMemberName(0)
-    end)
-    if ok and name and name ~= '' then return name end
-    return nil
+    local now = os.clock()
+    if (now - name_cache.at) < 1.0 then return name_cache.v end
+    name_cache.at = now
+    local ok, name = pcall(name_lookup)
+    name_cache.v = (ok and name and name ~= '') and name or nil
+    return name_cache.v
 end
 
 local function read_file(path)
@@ -1008,8 +1011,12 @@ local function scan_clients(now)
     local found, names = {}, {}
     local me = my_name()
     local files = ashita.fs.get_dir(sync_dir, '.*', true)
+    local present = {}               -- every file in the folder (lower case): sync_tick only
+    CFG.present = present            -- opens push_ / copy_ / cmd_ files that are listed here
     if files then
         for _, fname in ipairs(files) do
+            local base = tostring(fname):match('[^/\\]+$')
+            if base then present[base:lower()] = true end
             local who = tostring(fname):match('client_(.+)%.txt$')
             if who and who ~= me then
                 local data = read_file(sync_dir .. 'client_' .. who .. '.txt') or ''
@@ -1032,6 +1039,16 @@ local function sync_tick()
 
     local clock = os.clock()
 
+    -- settings changed in the settings window (or by the mouse wheel): write them once the
+    -- mouse button is up, at most every 0.3 s - not on every frame of a slider drag
+    if CFG.save_due and (clock - (CFG.saved_at or 0)) >= 0.3 then
+        local ok, held = pcall(imgui.IsMouseDown, 0)
+        if not (ok and held) then
+            CFG.save_due, CFG.saved_at = false, clock
+            save_settings()
+        end
+    end
+
     -- publish lock changes right away so the other client's widget shows LOCK too
     if lock_code() ~= pub_locked then write_heartbeat() end
 
@@ -1051,17 +1068,21 @@ local function sync_tick()
         end
     end
 
+    -- requests sent to us by the other client: checked right after each folder scan, and
+    -- only the files that scan listed are opened (no failed opens every few frames)
+    local scanned = false
     if (clock - last_scan) >= SCAN_EVERY then
         last_scan = clock
         scan_clients(os.time())
+        scanned = true
     end
 
-    -- requests sent to us by the other client
-    if (clock - last_poll) >= POLL_EVERY then
-        last_poll = clock
+    if scanned and CFG.present then
+        local present = CFG.present
+        local lme = me:lower()
         local cp = sync_dir .. 'copy_' .. me .. '.txt'
         local pp = sync_dir .. 'push_' .. me .. '.txt'
-        local pushed = read_file(pp)
+        local pushed = present['push_' .. lme .. '.txt'] and read_file(pp)
         if pushed then                                  -- a whole configuration pushed from the other client
             os.remove(pp)
             CFG.save_config('before push ' .. os.date('%Y-%m-%d %H-%M-%S'))   -- keep what this client had
@@ -1070,7 +1091,7 @@ local function sync_tick()
             save_settings()
             refit = true
         end
-        local copied = read_file(cp)
+        local copied = present['copy_' .. lme .. '.txt'] and read_file(cp)
         if copied then                                  -- a theme copied over from the other client
             os.remove(cp)
             store_profile(theme)
@@ -1078,7 +1099,7 @@ local function sync_tick()
             save_settings()
             refit = true
         end
-        local data = read_file(sync_dir .. 'cmd_' .. me .. '.txt')
+        local data = present['cmd_' .. lme .. '.txt'] and read_file(sync_dir .. 'cmd_' .. me .. '.txt')
         if data then
             if not cmd_primed then
                 last_cmd   = data       -- stale file from an earlier session: ignore it
@@ -1478,7 +1499,9 @@ local function draw_themed(entries, flags)
         end
         return { c, { c[1] + (1 - c[1]) * 0.45, c[2] + (1 - c[2]) * 0.45, c[3] + (1 - c[3]) * 0.45 }, tc }
     end
+    local purple = (theme == 'vex' and o.scheme == 'purple')   -- Purple: YunaUI colours, every edge solid purple
     local EDGE = blue and { 0, 0, 0 } or { 0.29, 0.27, 0.34 }   -- the plates' edge (black in Blue & white)
+    if purple then EDGE = { 0.55, 0.40, 0.88 } end
     local TRACK = blue and { 0.09, 0.12, 0.21 } or { 0.14, 0.13, 0.17 }  -- under the bars
     local TAGC = { on = tagset(o.on), off = tagset(o.off), lock = tagset(o.lock),
                    none = TAGC.none, vbtn = TAGC.vbtn, hbtn = TAGC.hbtn, int = TAGC.int }
@@ -1499,7 +1522,9 @@ local function draw_themed(entries, flags)
     local u = s * lh / 13
     -- text widths are measured once here, at font scale 1 (inside the widget the
     -- font scale changes per text, which would skew a fresh measurement)
-    local W1 = {}
+    local wc = CFG.w1_cache                      -- widths kept between frames (until the font changes)
+    if not wc or wc.lh ~= lh then wc = { lh = lh, w = {}, fit = {}, nfit = 0 }; CFG.w1_cache = wc end
+    local W1 = wc.w
     local function measure(str)
         if W1[str] then return end
         local w = 0
@@ -1534,7 +1559,7 @@ local function draw_themed(entries, flags)
         return nm:upper()                          -- Vex / Hex link: names always in capitals, as YunaUI
     end
     -- the longest start of the name that fits in avail pixels ("BENTHE." when cut, as YunaUI)
-    local function fit_name(full, avail, px, sp)
+    local function fit_raw(full, avail, px, sp)
         for i = 1, #full do measure(full:sub(i, i)) end
         measure('.')
         if spaced_w(full, px, sp) <= avail then return full end
@@ -1543,6 +1568,15 @@ local function draw_themed(entries, flags)
             if spaced_w(t, px, sp) <= avail then return t end
         end
         return full:sub(1, 1)
+    end
+    local function fit_name(full, avail, px, sp)      -- fit_raw, remembered between frames
+        local key = full .. '|' .. avail .. '|' .. px .. '|' .. sp .. '|' .. s
+        local hit = wc.fit[key]
+        if hit then return hit end
+        if wc.nfit >= 200 then wc.fit, wc.nfit = {}, 0 end   -- (a slider drag makes many sizes)
+        hit = fit_raw(full, avail, px, sp)
+        wc.fit[key], wc.nfit = hit, wc.nfit + 1
+        return hit
     end
 
     -- what to draw: one item per character, then the U / M buttons
@@ -1715,7 +1749,7 @@ local function draw_themed(entries, flags)
                 poly_line(dl, p, u32(TAGC.lock[1], 0.25), 3.5 * u)
                 poly_line(dl, p, u32(TAGC.lock[1], 0.95), 1)
             else
-                poly_line(dl, p, u32(EDGE, blue and 1 or 0.8), 1)
+                poly_line(dl, p, u32(EDGE, (blue or purple) and 1 or 0.8), purple and 1.6 or 1)
             end
         end
         local function vex_tag_r(x, y, w, h, c, str, px)   -- view B: upright right side, left leaning with the plate
@@ -1731,6 +1765,7 @@ local function draw_themed(entries, flags)
         -- frame (white while locked); drawn as short segments, each in the colour of its place
         local EDGE_L, EDGE_R = { 1.00, 0.36, 0.62 }, { 0.62, 0.40, 1.00 }
         if blue then EDGE_L, EDGE_R = { 0.30, 0.52, 0.98 }, { 0.78, 0.90, 1.00 } end
+        if purple then EDGE_L, EDGE_R = EDGE, EDGE end
         local function card_edge(x, y, w, h, r, th, a, lock)
             local pts = {}
             local function arc(cx, cy, a0, a1)
@@ -1753,9 +1788,9 @@ local function draw_themed(entries, flags)
         end
         local function vex_card(x, y, w, h, lock)
             local r = math.min(8 * u, h / 2 - 1)
-            card_edge(x - 1.5, y - 1.5, w + 3, h + 3, r + 1.5, 3.5, lock and 0.16 or 0.12, lock)   -- the soft glow
+            if not purple then card_edge(x - 1.5, y - 1.5, w + 3, h + 3, r + 1.5, 3.5, lock and 0.16 or 0.12, lock) end   -- the soft glow (none in Purple)
             dl:AddRectFilled({ x, y }, { x + w, y + h }, u32(o.plate, o.plate_a), r)
-            card_edge(x, y, w, h, r, 1.3, 0.95, lock)
+            card_edge(x, y, w, h, r, purple and 1.6 or 1.3, purple and 1 or 0.95, lock)
         end
         local function vex_vdiv(cx, y, h)                  -- the divider: violet, with a faint glow
             dl:AddLine({ cx, y + 5 * u }, { cx, y + h - 5 * u }, u32(blue and { 0.40, 0.62, 1.0 } or { 0.62, 0.40, 1.0 }, 0.35), 3.5 * u)
@@ -1877,7 +1912,7 @@ local function draw_themed(entries, flags)
                             poly_line(dl, P, u32(c[1], 0.25), 3.5 * u)
                             poly_line(dl, P, u32(c[1], 0.95), 1)
                         else
-                            poly_line(dl, P, u32(EDGE, blue and 1 or 0.8), 1)
+                            poly_line(dl, P, u32(EDGE, (blue or purple) and 1 or 0.8), purple and 1.6 or 1)
                         end
                         local ty = y + (h - 7 * u) / 2
                         text_c(x + w / 2 + k * (0.5 - (ty - y) / h) , ty, it.txt, LET_PX * 1.5, lock and o.goldlock and o.lockname or { 1, 1, 1 })
@@ -2074,7 +2109,7 @@ local function draw_themed(entries, flags)
                 local wheel = imgui.GetIO().MouseWheel
                 if wheel ~= 0 and imgui.IsWindowHovered() then
                     o.size = clamp(o.size * (1 + 0.1 * wheel), 0.4, 3.0)
-                    save_settings()
+                    CFG.save_due = true
                 end
             end)
         end
@@ -2700,7 +2735,7 @@ local function draw_config()
                     local d = TH_DEFAULT.vex
                     o.row, o.ls, o.frame, o.goldlock, o.view, o.bar_w = d.row, d.ls, d.frame, d.goldlock, d.view, d.bar_w
                 end)
-                v = seg('Colours', { { 'yuna', 'YunaUI' }, { 'blue', 'Blue & white' } }, o.scheme)
+                v = seg('Colours', { { 'yuna', 'YunaUI' }, { 'blue', 'Blue & white' }, { 'purple', 'Purple' } }, o.scheme)
                 if v ~= nil and v ~= o.scheme then
                     o.scheme = v
                     local d = look_colours('vex')
@@ -2724,7 +2759,7 @@ local function draw_config()
                 v = seg('View', { { 'A', 'A' }, { 'B', 'B' } }, o.view);  if v ~= nil then o.view = v end
                 note('View A: the ON / OFF tag, then the name plate. View B: the name plate first (the name over two coloured bars, an empty spot at its right), then the ON / OFF tag.')
                 note('Party: rows on their own, like the party list. Menu: rounded Vex cards, their edge pink to violet, a violet divider and rounded tags. Name style: the full name (shortened to fit its box) or one letter in style A, B or C.')
-                note('Colours: YunaUI (green ON, red OFF, gold LOCK) or Blue & white (navy plates with a light blue edge, a blue ON tag, a dim OFF tag and a white LOCK, to match blue and white party frames). Picking one sets the colours below; you can still change them.')
+                note('Colours: YunaUI (green ON, red OFF, gold LOCK) or Blue & white (navy plates with a light blue edge, a blue ON tag, a dim OFF tag and a white LOCK, to match blue and white party frames) or Purple (the YunaUI colours with a solid purple edge on every plate and card, to match purple-framed windows). Picking one sets the colours below; you can still change them.')
             elseif theme == 'hex' then
                 section('HEX LINK OPTIONS', function()
                     local d = TH_DEFAULT.hex
@@ -2938,7 +2973,7 @@ local function draw_config()
 
         if CFG.mini then
             header('StopMove')
-            if changed then save_settings() end
+            if changed then CFG.save_due = true end   -- written once the mouse is released (see sync_tick)
             goto sm_end
         end
 
@@ -3078,7 +3113,7 @@ local function draw_config()
             imgui.EndPopup()
         end
 
-        if changed then save_settings() end
+        if changed then CFG.save_due = true end   -- written once the mouse is released (see sync_tick)
     end
     ::sm_end::
     imgui.End()
@@ -3124,6 +3159,16 @@ ashita.events.register('d3d_present', 'stopmove_present', function()
     pad_tick()
 
     sync_tick()
+
+    -- title screen / character select: draw nothing (the game keeps the last name around
+    -- after a logout, so the name alone can't tell). Everything is back after login.
+    local ok, in_game = pcall(function()
+        local mm = AshitaCore:GetMemoryManager()
+        local party = mm:GetParty()
+        return mm:GetPlayer():GetLoginStatus() == 2
+            and party:GetMemberIsActive(0) ~= 0 and party:GetMemberServerId(0) ~= 0
+    end)
+    if ok and not in_game then return end
 
     draw_config()
 
@@ -3197,13 +3242,18 @@ ashita.events.register('d3d_present', 'stopmove_present', function()
         local v = imgui.GetTextLineHeight()
         if v and v > 4 then base_lh = v end
     end)
+    local twc = CFG.tw_cache                     -- widths measured on earlier frames
+    if not twc or twc.lh ~= base_lh then twc = { lh = base_lh, w = {} }; CFG.tw_cache = twc end
     local function tw1(label)
-        local tw = 0
+        local tw = twc.w[label]
+        if tw then return tw end
+        tw = 0
         pcall(function()
             local a = imgui.CalcTextSize(label)
             if type(a) == 'table' then tw = a[1] else tw = a end
         end)
         if not tw or tw <= 0 then tw = #label * base_lh * 0.55 end
+        twc.w[label] = tw
         return tw
     end
 
@@ -3608,6 +3658,7 @@ end)
 
 ashita.events.register('unload', 'stopmove_unload', function()
     pending = nil
+    if CFG.save_due then CFG.save_due = false; pcall(save_settings) end
     pcall(save_char)
     stop_cast('addon unloading')
     pad_tick()                  -- (the controllers back on)
